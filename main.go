@@ -209,9 +209,9 @@ func main() {
 
 	//Recipe Edit
 	mux.HandleFunc("POST /recipes/v1/delete-recipe/", app.handleDeleteRecipe)
-	mux.HandleFunc("GET /recipes/v1/edit-recipe/{id}", app.handleEditRecipe)
-	mux.HandleFunc("GET /recipes/v1/edit-recipe/{id}/version", app.handleRecipeVersion)
-	mux.HandleFunc("POST /recipes/v1/save-recipe/{id}", app.handleSaveRecipe)
+	mux.HandleFunc("GET /recipes/v1/edit-recipe", app.handleEditRecipe)
+	mux.HandleFunc("GET /recipes/v1/edit-recipe/version", app.handleRecipeVersion)
+	mux.HandleFunc("POST /recipes/v1/save-recipe/", app.handleSaveRecipe)
 	mux.HandleFunc("POST /recipes/v1/image-preview", app.handleImagePreview)
 
 	//Shopping List
@@ -1190,6 +1190,11 @@ func (a *App) handleRecipe(w http.ResponseWriter, r *http.Request) {
 		creatorusername = "Unknown"
 	}
 
+	//TODO: Silvia & Kyle for this one (probably). Currently, whenever it pulls ingredients, it does so across all versions, so
+	//if you go to save a recipe and now you have duplicate ingredients across two different versions, it shows those
+	//duplicates. Pretty sure it's just because I didn't handle the versioning stuff right so once that's taken care of,
+	//that shouldn't happen anymore.
+
 	pageData := RecipePageData{
 		PageData: PageData{
 			UserID:          sessionUserID,
@@ -1337,6 +1342,9 @@ func normalizeEmail(email string) string {
 // 	return text + " " + url
 // }
 
+// TODO: I've been able to translate everything to our new backend pretty well thus far, but I'm way out of my depth with
+// the shopping list feature. Definitely need one of you who knows how it all works much better than I do to help
+// me out lmao
 func (a *App) handleShoppingList(w http.ResponseWriter, r *http.Request) {
 	userID, ok := a.getUserIDFromSession(r)
 	if !ok {
@@ -1849,7 +1857,7 @@ func (a *App) handleEditRecipe(w http.ResponseWriter, r *http.Request) {
 		CreatorUsername: username,
 		PrimaryName:     primaryName,
 		VariantName:     variantName,
-		CreatorID:       data.Recipe.CreatorID,
+		CreatorID:       creatorID,
 		Description:     data.Recipe.Description,
 		ImageURL:        data.Recipe.ImageURL,
 		Ingredients:     data.Ingredients,
@@ -1984,6 +1992,9 @@ func (a *App) handleRecipeVersion(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// TODO: Saving a new recipe needs to create a new version, which my current changes don't really do. Silvia?
+// And once that's fixed, the save function obviously needs to be tested since there's probably something stupid
+// I missed here.
 func (a *App) handleSaveRecipe(w http.ResponseWriter, r *http.Request) {
 	userID, ok := a.getUserIDFromSession(r)
 
@@ -2006,19 +2017,30 @@ func (a *App) handleSaveRecipe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	title := strings.TrimSpace(r.PostFormValue("title"))
-	if title == "" {
-		http.Error(w, "Recipe title cannot be empty", http.StatusBadRequest)
+	formPrimaryName := strings.TrimSpace(r.PostFormValue("primary_name"))
+	if formPrimaryName == "" {
+		http.Error(w, "Recipe primary name cannot be empty", http.StatusBadRequest)
 		return
 	}
 
-	if len([]rune(title)) > 200 {
-		http.Error(w, "Recipe title cannot exceed 200 characters", http.StatusBadRequest)
+	if len([]rune(formPrimaryName)) > 200 {
+		http.Error(w, "Recipe primary name cannot exceed 200 characters", http.StatusBadRequest)
 		return
 	}
 
-	description := strings.TrimSpace(r.PostFormValue("description"))
-	if len([]rune(description)) > 2000 {
+	formVariantName := strings.TrimSpace(r.PostFormValue("variant_name"))
+	if formVariantName == "" {
+		http.Error(w, "Recipe variant name cannot be empty", http.StatusBadRequest)
+		return
+	}
+
+	if len([]rune(formVariantName)) > 200 {
+		http.Error(w, "Recipe variant name cannot exceed 200 characters", http.StatusBadRequest)
+		return
+	}
+
+	formDescription := strings.TrimSpace(r.PostFormValue("description"))
+	if len([]rune(formDescription)) > 2000 {
 		http.Error(w, "Recipe description cannot exceed 2000 characters", http.StatusBadRequest)
 		return
 	}
@@ -2038,7 +2060,7 @@ func (a *App) handleSaveRecipe(w http.ResponseWriter, r *http.Request) {
 	}
 
 	names := r.PostForm["ingredient_name"]
-	quantities := r.PostForm["ingredient_qty"]
+	amounts := r.PostForm["ingredient_qty"]
 	units := r.PostForm["ingredient_unit"]
 
 	var ingredients []services.IngredientV1
@@ -2048,8 +2070,8 @@ func (a *App) handleSaveRecipe(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		ingredient := services.IngredientV1{Name: name}
-		if i < len(quantities) {
-			ingredient.Amount = strings.TrimSpace(quantities[i])
+		if i < len(amounts) {
+			ingredient.Amount = strings.TrimSpace(amounts[i])
 		}
 		if i < len(units) {
 			ingredient.Unit = units[i]
@@ -2103,9 +2125,10 @@ func (a *App) handleSaveRecipe(w http.ResponseWriter, r *http.Request) {
 	}
 
 	data := services.RecipeUpdateV1{
-		Title:           title,
+		PrimaryName:     formPrimaryName,
+		VariantName:     formVariantName,
 		ImageURL:        imageURL,
-		Description:     description,
+		Description:     formDescription,
 		Tags:            tags,
 		Servings:        servings,
 		PrepTimeMinutes: prepTime,
@@ -2245,9 +2268,9 @@ func (a *App) handleCookBookAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	primaryName := r.URL.Query().Get("primary_name")
-	variantName := r.URL.Query().Get("variant_name")
-	creatorID := r.URL.Query().Get("creatorID")
+	primaryName := r.FormValue("primary_name")
+	variantName := r.FormValue("variant_name")
+	creatorID := r.FormValue("creatorID")
 
 	if primaryName == "" || variantName == "" || creatorID == "" {
 		http.NotFound(w, r)

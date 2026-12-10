@@ -12,9 +12,12 @@
                     </summary>
 
                     <div class="recipe-actions-options">
-                        <form method="GET" action="/recipes/v1/edit-recipe?primary_name={{.PrimaryName}}&variant_name={{.VariantName}}&creatorID={{.CreatorID}}">
-                            <button style="color: black;" type="submit" onclick="this.closest('details').open = false;">Edit</button>
-                        </form>
+                        <button style="color: black;"
+                            type="button"
+                            onclick="this.closest('details').open = false;
+                            window.location.href='/recipes/v1/edit-recipe?primary_name={{ urlquery .PrimaryName}}&variant_name={{ urlquery .VariantName}}&creatorID={{ urlquery .CreatorID}}';
+                            ">Edit
+                        </button>
                         <form
                             method="POST"
                             action="/recipes/v1/delete-recipe?primary_name={{.PrimaryName}}&variant_name={{.VariantName}}&creatorID={{.CreatorID}}"

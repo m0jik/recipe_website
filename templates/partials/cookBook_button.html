@@ -4,7 +4,7 @@
             type="button"
             title="Remove from cookbook"
             aria-label="Remove recipe from cookbook"
-            hx-delete="/cookbook/v1/remove?recipe_id={{ .RecipeID }}&render=button"
+            hx-delete="/cookbook/v1/remove?primary_name={{ .PrimaryName }}&variant_name={{ .VariantName }}&creatorID={{ .CreatorID }}&render=button"
             hx-target="this"
             hx-swap="outerHTML">
         <img src="/static/icon/selected_bookmark.png" alt="">

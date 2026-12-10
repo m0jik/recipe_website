@@ -63,7 +63,7 @@ func (s *CookBookService) RemoveRecipeFromCookBook(userID, primaryName, variantN
 
 func (s *CookBookService) HasRecipe(userID, primaryName, variantName, creatorID string) (bool, error) {
 	var count int
-	err := GetCountFromCookBookTable(s, count, userID, primaryName, variantName, creatorID)
+	err := GetCountFromCookBookTable(s, &count, userID, primaryName, variantName, creatorID)
 	if err != nil {
 		return false, err
 	}

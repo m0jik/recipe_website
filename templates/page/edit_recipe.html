@@ -5,10 +5,10 @@
 <div class="edit-recipe-page">
 <!-- CANCEL -->
 <!-- SAVE -->
-<form method="POST" action="/recipes/v1/save-recipe/{{.RecipeID}}"  enctype="multipart/form-data" >
+<form method="POST" action="/recipes/v1/save-recipe?primary_name={{.PrimaryName}}&variant_name={{.VariantName}}&creatorID={{.CreatorID}}"  enctype="multipart/form-data" >
     <button type="submit" disabled hidden aria-hidden="true"></button>
     <div class="save-recipe-button">
-        <button type="button" class="btn-secondary" onclick="window.location.href='/recipes/v1/{{.RecipeID}}'">Cancel</button>
+        <button type="button" class="btn-secondary" onclick="window.location.href='/recipes/v1?primary_name={{.PrimaryName}}&variant_name={{.VariantName}}&creatorID={{.CreatorID}}'">Cancel</button>
         <button type="submit">Save</button>
     </div>
 
@@ -24,11 +24,11 @@
                 <img id="sidebar-image" src="{{.}}" alt="">
             {{end}}
             <p class="sidebar-recipe-label">Your recipe</p>
-            <p class="sidebar-recipe-title">{{.Title}}</p>
+            <p class="sidebar-recipe-title">{{.PrimaryName}}</p>
         </div>
         <a href="#details-section">Details</a>
         <a href="#ingredients-section">Ingredients</a>
-        <a href="#steps-and-notes-section">Steps &amp; Notes</a>
+        <a href="#steps-and-notes-section">Steps</a>
         <a href="#version-history-section">Version History</a>
     </nav>
 
@@ -38,7 +38,11 @@
         <section id="details-section">
             <h2>Details</h2>
             <div class="field">
-                <label>Title<input type="text" name="title" value="{{.Title}}" maxlength="200" required></label>
+                <label>Primary Name<input type="text" name="primary_name" value="{{.PrimaryName}}" maxlength="200" required></label>
+            </div>
+
+            <div class="field">
+                <label>Variant Name<input type="text" name="variant_name" value="{{.VariantName}}" maxlength="200" required></label>
             </div>
             
             <div class="field">
@@ -107,7 +111,7 @@
                 {{range .Ingredients}}
                     <div class="item-row">
                         <div class="field">
-                            <label><input type="text" name="ingredient_qty" value="{{.Quantity}}" aria-label="Quantity"></label>
+                            <label><input type="text" name="ingredient_qty" value="{{.Amount}}" aria-label="Quantity"></label>
                         </div>
 
                         <div class="field">
@@ -139,22 +143,18 @@
             </div>
         </section>
 
-        <!-- STEPS & NOTES -->
+        <!-- STEPS -->
         <section id="steps-and-notes-section">
             <h2>Steps &amp; Notes</h2>
             <div class="existing-steps">
                 {{range .Steps}}
                     <div class="item-row">
                         <div class="field">
-                            <label><textarea name="step_instruction" aria-label="Step {{.StepNumber}}">{{.Instruction}}</textarea></label>
+                            <label><textarea name="step_instruction" aria-label="Step">{{.Instruction}}</textarea></label>
                         </div>
 
                         <div class="field">
-                            <label><input type="text" name="step_ingredients" value="{{range $i, $si := .StepIngredients}}{{if $i}}, {{end}}{{$si.Ingredient}}{{end}}" placeholder="Step ingredients (comma separated)" aria-label="Ingredients for step {{.StepNumber}}"></label>
-                        </div>
-
-                        <div class="field">
-                            <label><input type="text" name="step_note" value="{{.Notes}}" placeholder="Note (optional)" aria-label="Note for step {{.StepNumber}}"></label>
+                            <label><input type="text" name="step_ingredients" value="{{range $i, $si := .StepIngredients}}{{if $i}}, {{end}}{{$si.Ingredient}}{{end}}" placeholder="Step ingredients (comma separated)" aria-label="Ingredients for this step"></label>
                         </div>
 
                         <button type="button" class="btn-secondary" onclick="this.closest('.item-row').remove()">✕</button>
@@ -187,15 +187,17 @@
             </div>
         </section>
         <!-- VERSION CONTROL -->
+        <!-- TODO: Silvia/Kyle, make sure this is set up like how its supposed to. It does compile, but I'm not sure
+         it all falls in line with how the recipe management system is supposed to function on a back-end level. -->
         <section id="version-history-section">
             <h2>Version History</h2>
             <div class="select-wrap">
                 <select id="recipe-version" name="version_id" aria-label="Recipe version"
-                        hx-get="/recipes/v1/edit-recipe/{{.RecipeID}}/version"
+                        hx-get="/recipes/v1/edit-recipe/version?primary_name={{ urlquery .PrimaryName}}&variant_name={{ urlquery .VariantName}}&creatorID={{ urlquery .CreatorID}}"
                         hx-trigger="load, change"
                         hx-target="#version-preview">
                     {{range $i, $v := .Versions}}
-                        <option value="{{$v.ID}}">Version {{$v.VersionNumber}}{{if eq $i 0}} (current){{end}} · {{$v.CreatedAt.Format "Jan 2, 2006"}}</option>
+                        <option value="{{$v.VersionNumber}}">Version {{$v.VersionNumber}}{{if eq $i 0}} (current){{end}} · {{$v.CreatedAt.Format "Jan 2, 2006"}}</option>
                     {{end}}
                 </select>
             </div>

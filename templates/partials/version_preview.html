@@ -14,7 +14,7 @@
     {{ if .Ingredients }}
         <ul>
             {{ range .Ingredients }}
-                <li>{{ .Quantity }} {{ .Unit }} {{ .Name }}</li>
+                <li>{{ .Amount }} {{ .Unit }} {{ .Name }}</li>
             {{ end }}
         </ul>
     {{ else }}
@@ -35,7 +35,6 @@
                             {{ end }}
                         </ul>
                     {{ end }}
-                    {{ if .Notes }}<small>{{ .Notes }}</small>{{ end }}
                 </li>
             {{ end }}
         </ol>

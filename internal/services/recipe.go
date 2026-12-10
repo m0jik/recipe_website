@@ -56,7 +56,8 @@ type RecipeVersionV1 struct {
 }
 
 type RecipeUpdateV1 struct {
-	Title           string
+	PrimaryName     string
+	VariantName     string
 	ImageURL        string
 	Description     string
 	Tags            []string
@@ -296,7 +297,7 @@ func (s *RecipeServiceV1) GetVersions(primaryName, variantName, creatorID string
 
 	for rows.Next() {
 		var v RecipeVersionV1
-		if err := rows.Scan(primaryName, variantName, creatorID, &v.VersionNumber, &v.CreatedAt); err != nil {
+		if err := rows.Scan(&primaryName, &variantName, &creatorID, &v.VersionNumber, &v.CreatedAt); err != nil {
 			return nil, err
 		}
 		versions = append(versions, v)
@@ -307,7 +308,7 @@ func (s *RecipeServiceV1) GetVersions(primaryName, variantName, creatorID string
 // GetVersion returns one version of a recipe, only if the recipe belongs to userID.
 func (s *RecipeServiceV1) GetVersion(userID, primaryName, variantName, creatorID string, versionID int64) (RecipeVersionV1, error) {
 	var v RecipeVersionV1
-	err := GetVersionBelongingToUserID(s, versionID, primaryName, variantName, creatorID, userID).Scan(primaryName, variantName, creatorID, &v.VersionNumber, &v.CreatedAt)
+	err := GetVersionBelongingToUserID(s, versionID, primaryName, variantName, creatorID, userID).Scan(&primaryName, &variantName, &creatorID, &v.VersionNumber, &v.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return v, ErrRecipeNotFound
 	}
@@ -610,9 +611,13 @@ func (s *RecipeServiceV1) InsertStepAndNotes(tx sqlExecutor, primaryName, varian
 }
 
 func (s *RecipeServiceV1) InsertVersionIngredients(tx sqlExecutor, primaryName, variantName, creatorID string, ingredients []IngredientV1) error {
+	latestVersion, err := s.GetLatestVersionID(tx, primaryName, variantName, creatorID)
+	if err != nil {
+		return err
+	}
 
 	for _, ing := range ingredients {
-		_, err := InsertIntoIngredientsTableWithTx(tx, ing, primaryName, variantName, creatorID)
+		_, err := InsertIntoIngredientsTableWithTx(tx, ing, primaryName, variantName, creatorID, latestVersion)
 
 		if err != nil {
 			return fmt.Errorf("failed to insert ingredient: %w", err)
@@ -625,10 +630,9 @@ func (s *RecipeServiceV1) InsertVersionIngredients(tx sqlExecutor, primaryName, 
 func (s *RecipeServiceV1) UpdateRecipe(userID, primaryName, variantName, creatorID string, data RecipeUpdateV1) error {
 	return withTx(s.DB, func(tx sqlExecutor) error {
 
-		var exists int
+		var exists string
 
-		//TODO: More database stuff.
-		err := GetUserForUpdateRecipe(tx, primaryName, variantName, creatorID, userID).Scan(&exists)
+		err := GetUserForUpdateRecipe(tx, primaryName, variantName, creatorID).Scan(&exists)
 
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrRecipeNotFound
@@ -724,7 +728,7 @@ func (s *RecipeServiceV1) GetCookBookRecipes(userID string) ([]RecipeV1, error) 
 	for rows.Next() {
 		var r RecipeV1
 		var tags string
-		if err := rows.Scan(&r.PrimaryName, &r.VariantName, &r.CreatorID, &r.Description, &r.ImageURL, &tags, &r.Servings, &r.PrepTimeMinutes); err != nil {
+		if err := rows.Scan(&r.CreatorID, &r.PrimaryName, &r.VariantName, &r.Description, &r.ImageURL, &tags, &r.Servings, &r.PrepTimeMinutes); err != nil {
 			return nil, err
 		}
 		r.Tags = splitTags(tags)

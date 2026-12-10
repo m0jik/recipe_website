@@ -141,8 +141,11 @@ func GetStepsFromInstructionsTable(tx sqlExecutor, primaryName, variantName, cre
 func GetVersionsFromRecipeVersionsTable(s *RecipeServiceV1, primaryName, variantName, creatorID string) (*sql.Rows, error) {
 	return s.DB.Query(
 		`
-		SELECT id, version_number, created_at FROM recipe_versionsV1
-		WHERE recipe_id = ?
+		SELECT recipe_primary_name, recipe_variant_name, recipe_creator_id, version_number, created_at
+		FROM recipe_versionsV1
+		WHERE recipe_primary_name = ?
+		AND recipe_variant_name = ?
+		AND recipe_creator_id = ?
 		ORDER BY version_number DESC
 		`,
 		primaryName, variantName, creatorID,
@@ -152,12 +155,20 @@ func GetVersionsFromRecipeVersionsTable(s *RecipeServiceV1, primaryName, variant
 func GetVersionBelongingToUserID(s *RecipeServiceV1, versionID int64, primaryName, variantName, creatorID, userID string) *sql.Row {
 	return s.DB.QueryRow(
 		`
-		SELECT rv.id, rv.version_number, rv.created_at
+		SELECT rv.recipe_primary_name, rv.recipe_variant_name, rv.recipe_creator_id, rv.version_number, rv.created_at
 		FROM recipe_versionsV1 rv
-		JOIN recipesV1 r ON r.id = rv.recipe_id
-		WHERE rv.id = ? AND rv.recipe_id = ? AND r.user_id = ?
+		JOIN recipesV1 r ON (
+			r.primary_name = rv.recipe_primary_name
+			AND r.variant_name = rv.recipe_variant_name
+			AND r.creator_id = rv.recipe_creator_id
+		)
+		WHERE rv.recipe_primary_name = ?
+		AND rv.recipe_variant_name = ?
+		AND rv.recipe_creator_id = ?
+		AND rv.version_number = ?
+		AND r.creator_id = ?
 		`,
-		versionID, primaryName, variantName, creatorID, userID,
+		primaryName, variantName, creatorID, versionID, userID,
 	)
 }
 
@@ -415,9 +426,11 @@ func UpdateRecipeDetailsToRecipeTable(tx sqlExecutor, data RecipeUpdateV1, prima
 	return tx.Exec(
 		`
 		UPDATE recipesV1
-		SET title = ?, description = ?, image_url = COALESCE(NULLIF(?, ''), image_url), servings = ?, prep_time_minutes = ?
-		WHERE id = ?
-	`, data.Title, data.Description, data.ImageURL, data.Servings, data.PrepTimeMinutes, primaryName, variantName, creatorID)
+		SET primary_name = ?, variant_name = ?, description = ?, image_url = COALESCE(NULLIF(?, ''), image_url), servings = ?, prep_time_minutes = ?
+		WHERE primary_name = ?
+		AND variant_name = ?
+		AND creator_id = ?
+	`, data.PrimaryName, data.VariantName, data.Description, data.ImageURL, data.Servings, data.PrepTimeMinutes, primaryName, variantName, creatorID)
 }
 
 func InsertIntoInstructionTableWithTx(tx sqlExecutor, step RecipeStepV1, primaryName, variantName, creatorID string) (sql.Result, error) {
@@ -436,50 +449,63 @@ func InsertIntoStepIngredientsTableWithTx(tx sqlExecutor, si RecipeStepIngredien
 	`, primaryName, variantName, creatorID, si.Name, si.Aliases, si.Amount, si.Unit)
 }
 
-func InsertIntoIngredientsTableWithTx(tx sqlExecutor, ing IngredientV1, primaryName, variantName, creatorID string) (sql.Result, error) {
+func InsertIntoIngredientsTableWithTx(tx sqlExecutor, ing IngredientV1, primaryName, variantName, creatorID string, versionID int64) (sql.Result, error) {
 	return tx.Exec(
 		`
-        INSERT INTO ingredientsV1 (recipe_version_id, name, quantity, unit)
-		VALUES (?, ?, ?, ?)
-    `, primaryName, variantName, creatorID, ing.Name, ing.Amount, ing.Unit)
+        INSERT INTO ingredientsV1 (recipe_primary_name, recipe_variant_name, recipe_creator_id, name, quantity, unit, recipe_version_number)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+    `,
+		primaryName, variantName, creatorID, ing.Name, ing.Amount, ing.Unit, versionID+1)
 }
 
-func GetUserForUpdateRecipe(tx sqlExecutor, primaryName, variantName, creatorID, userID string) *sql.Row {
+func GetUserForUpdateRecipe(tx sqlExecutor, primaryName, variantName, creatorID string) *sql.Row {
 	return tx.QueryRow(
 		`
-		SELECT user_id
+		SELECT creator_id
 		FROM recipesV1
-		WHERE id = ? AND user_id = ? 
-	`, primaryName, variantName, creatorID, userID)
+		WHERE primary_name = ?
+		AND variant_name = ?
+		AND creator_id = ?
+	`, primaryName, variantName, creatorID)
 }
 
 func GetCookBookRecipesFromCookBookTable(s *RecipeServiceV1, userID string) (*sql.Rows, error) {
 	return s.DB.Query(
 		`
 		SELECT 
-			r.id, 
-			r.user_id, 
-			r.title, 
+			r.creator_id, 
+			r.primary_name,
+			r.variant_name,
 			COALESCE(r.description, ''), 
 			COALESCE(r.image_url, ''), 
 			COALESCE(
 				(
 					SELECT GROUP_CONCAT(t.name, ',') 
 					FROM tagsV1 t 
-					JOIN recipeTagsV1 rt ON rt.tag_id = t.id 
-					WHERE rt.recipe_id = r.id
+					JOIN recipeTagsV1 rt ON rt.recipe_tag_name = t.name 
+					WHERE rt.recipe_primary_name = r.primary_name
+					AND rt.recipe_variant_name = r.variant_name
+					AND rt.recipe_creator_id = r.creator_id
 				), 
 				''
 			), 
 			COALESCE(r.servings,0), 
 			COALESCE(r.prep_time_minutes, 0) 
 		FROM cookBookV1 cb 
-		JOIN recipesV1 r on r.id = cb.recipe_id 
+		JOIN recipesV1 r ON (
+			r.primary_name = cb.recipe_primary_name
+			AND r.variant_name = cb.recipe_variant_name
+			AND r.creator_id = cb.recipe_creator_id
+		)
 		WHERE cb.user_id = ? 
-		ORDER BY cb.id DESC
+		ORDER BY cb.recipe_primary_name DESC
 	`, userID)
 }
 
+// TODO: Needs fixes here. I'm afraid to touch it because again, I have no idea how the version stuff
+// is actually supposed to really work here. It's not too bad of a job and you can look at my other
+// interface edits here to get an idea of how I've been doing it, but I am totally lost for this
+// particular function.
 func GetItemsFromShoppingListTable(q sqlExecutor, userID string) (*sql.Rows, error) {
 	return q.Query(
 		`
@@ -667,8 +693,8 @@ func GetCookBookFromCookBookTable(s *CookBookService, userID string) (*sql.Rows,
 func InsertIntoCookBookTable(s *CookBookService, userID, primaryName, variantName, creatorID string) (sql.Result, error) {
 	return s.db.Exec(
 		`
-		INSERT INTO cookBookV1 (user_id, recipe_id)
-		VALUES (?, ?) ON CONFLICT(user_id, recipe_id) DO NOTHING
+		INSERT INTO cookBookV1 (user_id, recipe_primary_name, recipe_variant_name, recipe_creator_id)
+		VALUES (?, ?, ?, ?) ON CONFLICT(user_id, recipe_primary_name, recipe_variant_name, recipe_creator_id) DO NOTHING
 	`, userID, primaryName, variantName, creatorID)
 }
 
@@ -676,12 +702,15 @@ func DeleteFromCookBookTable(s *CookBookService, userID, primaryName, variantNam
 	return s.db.Exec(
 		`
 		DELETE FROM cookBookV1
-		WHERE user_id = ? AND recipe_id = ?
+		WHERE user_id = ?
+		AND recipe_primary_name = ?
+		AND recipe_variant_name = ?
+		AND recipe_creator_id = ?
 		`, userID, primaryName, variantName, creatorID)
 }
 
-func GetCountFromCookBookTable(s *CookBookService, count int, userID, primaryName, variantName, creatorID string) error {
-	return s.db.Get(&count,
+func GetCountFromCookBookTable(s *CookBookService, count *int, userID, primaryName, variantName, creatorID string) error {
+	return s.db.Get(count,
 		`
 		SELECT COUNT(*)
 		FROM cookBookV1
